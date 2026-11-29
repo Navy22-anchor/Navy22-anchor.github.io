@@ -279,3 +279,61 @@
 .markdown :global(.katex) .hl * {
   color: var(--hover-color);
 }
+
+/* 탭 (:::tabs 문법, tabs.js)
+   탭 버튼 줄: 고른 탭만 회색 바탕, 나머지는 글자만 */
+.tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.tabList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tab {
+  padding: 4px 12px;
+  border-radius: 8px;
+  color: var(--color-secondary);
+  font-family: 'Inter', 'Noto Sans KR', sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.tab:hover {
+  color: var(--color-text);
+}
+
+.tab[aria-selected='true'] {
+  background: var(--md-surface);
+  color: var(--color-text);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+/* 탭 내용: 본문과 같은 세로 간격 */
+.tabPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.tabPanel > * {
+  margin: 0;
+}
+
+/* display: flex 가 hidden 을 덮지 않게 */
+.tabPanel[hidden] {
+  display: none;
+}

@@ -20,6 +20,9 @@ function plainHtml(markdown) {
   return markdown
     .replace(/\$\$[\s\S]*?\$\$/g, ' ')
     .replace(/```[\s\S]*?```/g, ' ')
+    // 탭 문법 표시 줄(:::tabs, @@ 이름, :::)은 빼고 탭 이름만 남김
+    .replace(/^:::(tabs)?[^\S\n]*$/gm, '')
+    .replace(/^@@[^\S\n]+/gm, '')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/<[^>]*>/g, '')

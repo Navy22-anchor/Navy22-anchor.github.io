@@ -4,6 +4,7 @@ import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { imagesVersion, localImageUrl, subscribeImages } from '../data/localImages.js';
 import { hoverKatexOptions, inlineHoverSvgs, linkHover } from './hoverLink.js';
+import { linkTabs } from './tabs.js';
 import styles from './Markdown.module.css';
 
 const escapeHtml = (s) =>
@@ -90,6 +91,66 @@ const marked = new Marked({
       },
       renderer: (token) => math(token.text, false),
     },
+    // :::tabs
+    // @@ Python
+    // (탭 내용: 글·코드·수식 아무거나)
+    // @@ TypeScript
+    // …
+    // :::
+    // → 탭 버튼 줄 + 탭마다 내용 칸. 처음엔 첫 번째 탭만 보임 (바꾸기는 tabs.js)
+    // 코드 블록(```) 안의 @@, ::: 줄은 탭 표시로 보지 않음
+    {
+      name: 'tabs',
+      level: 'block',
+      start: (src) => src.match(/^:::tabs[^\S\n]*$/m)?.index,
+      tokenizer(src) {
+        const lines = src.split('\n');
+        if (!/^:::tabs[^\S\n]*$/.test(lines[0])) return undefined;
+        const tabs = [];
+        let fence = null;
+        let end = -1;
+        for (let n = 1; n < lines.length; n += 1) {
+          const line = lines[n];
+          const f = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+          if (f && (!fence || (f[0] === fence[0] && f.length >= fence.length))) fence = fence ? null : f;
+          if (fence) {
+            tabs.at(-1)?.body.push(line);
+            continue;
+          }
+          if (/^:::[^\S\n]*$/.test(line)) {
+            end = n;
+            break;
+          }
+          const head = /^@@[^\S\n]+(.+?)\s*$/.exec(line);
+          if (head) tabs.push({ label: head[1], body: [] });
+          else tabs.at(-1)?.body.push(line);
+        }
+        if (end < 0 || !tabs.length) return undefined;
+        return {
+          type: 'tabs',
+          raw: lines.slice(0, end + 1).join('\n') + (end + 1 < lines.length ? '\n' : ''),
+          tabs: tabs.map(({ label, body }) => ({ label, tokens: this.lexer.blockTokens(body.join('\n').trim(), []) })),
+        };
+      },
+      renderer(token) {
+        const id = `${tabPrefix}-${tabGroupCount++}`;
+        const buttons = token.tabs
+          .map(
+            (tab, i) =>
+              `<button type="button" role="tab" class="${styles.tab}" id="${id}-tab-${i}" aria-controls="${id}-panel-${i}" ` +
+              `aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}" data-tab="${escapeHtml(tab.label)}">${escapeHtml(tab.label)}</button>`
+          )
+          .join('');
+        const panels = token.tabs
+          .map(
+            (tab, i) =>
+              `<div role="tabpanel" class="${styles.tabPanel}" id="${id}-panel-${i}" aria-labelledby="${id}-tab-${i}"${i ? ' hidden' : ''}>` +
+              `${this.parser.parse(tab.tokens)}</div>`
+          )
+          .join('');
+        return `<div class="${styles.tabs}" data-tabs><div class="${styles.tabList}" role="tablist">${buttons}</div>${panels}</div>\n`;
+      },
+    },
     // <cite ref="N">문장</cite> → 점선 밑줄 + 끝에 위첨자 숫자 동그라미 (참고문헌 N번)
     // data-cite: 글 안에서 몇 번째 인용인지 (글쓰기 화면에서 눌러 고를 때 씀)
     {
@@ -137,12 +198,17 @@ const marked = new Marked({
 // 지금 그리는 글에서 몇 번째 사진인지
 let photoCount = 0;
 let citeCount = 0;
+// 탭 묶음 번호 (버튼·내용 칸의 id). 글쓰기 화면처럼 한 화면에 본문이 둘 있어도 안 겹치게 앞에 임의 글자
+let tabGroupCount = 0;
+let tabPrefix = 'tabs';
 
 export default function Markdown({ source, className = '' }) {
   const images = useSyncExternalStore(subscribeImages, imagesVersion);
   const html = useMemo(() => {
     photoCount = 0; // 글마다 사진 1부터
     citeCount = 0;
+    tabGroupCount = 0;
+    tabPrefix = `tabs-${Math.random().toString(36).slice(2, 7)}`;
     return marked.parse(source ?? '');
   }, [source, images]);
   // 호버 그림(data-k가 붙은 SVG)을 본문에 넣고, 수식 ↔ 그림 호버를 이어 줌
@@ -151,7 +217,12 @@ export default function Markdown({ source, className = '' }) {
     const root = ref.current;
     if (!root) return undefined;
     inlineHoverSvgs(root, styles.hoverFigure);
-    return linkHover(root, styles.hl);
+    const unlinkHover = linkHover(root, styles.hl);
+    const unlinkTabs = linkTabs(root);
+    return () => {
+      unlinkHover();
+      unlinkTabs();
+    };
   }, [html]);
   // data-markdown: 글 읽기 화면 목차(PostToc)가 이 안의 제목을 찾음
   return (
