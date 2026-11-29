@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { clearDraft, listDrafts, loadDeletedIds, loadLocalPosts, subscribeDrafts } from '../data/localPosts.js';
+import { clearDraft, isNewDraftId, listDrafts, loadDeletedIds, loadLocalPosts, subscribeDrafts } from '../data/localPosts.js';
 import { repoPosts } from '../data/posts.js';
 import styles from './DraftMenu.module.css';
 
@@ -35,7 +35,7 @@ function snapshot() {
 function existing(drafts) {
   const deleted = new Set(loadDeletedIds());
   const ids = new Set([...repoPosts, ...loadLocalPosts()].map((post) => post.id));
-  return drafts.filter((d) => d.id === null || (ids.has(d.id) && !deleted.has(d.id)));
+  return drafts.filter((d) => isNewDraftId(d.id) || (ids.has(d.id) && !deleted.has(d.id)));
 }
 
 // 11.27 14:32
@@ -104,12 +104,13 @@ export default function DraftMenu({ className }) {
           ) : (
             <ul className={styles.list} aria-label="임시저장한 글 목록">
               {drafts.map((draft) => {
+                const isNew = isNewDraftId(draft.id);
                 const title = draft.title.trim();
                 const text = snippet(draft.markdown);
                 return (
-                  <li key={draft.id ?? 'new'} className={styles.row}>
+                  <li key={draft.id} className={styles.row}>
                     <a
-                      href={draft.id ? `/write/${encodeURIComponent(draft.id)}` : '/write'}
+                      href={isNew ? `/write?draft=${draft.id}` : `/write/${encodeURIComponent(draft.id)}`}
                       className={styles.item}
                       onClick={() => setOpen(false)}
                     >
@@ -118,8 +119,8 @@ export default function DraftMenu({ className }) {
                       </span>
                       {text && <span className={styles.snippet}>{text}</span>}
                       <span className={styles.meta}>
-                        <span className={styles.tag} data-new={!draft.id || undefined}>
-                          {draft.id ? '수정 중' : '새 글'}
+                        <span className={styles.tag} data-new={isNew || undefined}>
+                          {isNew ? '새 글' : '수정 중'}
                         </span>
                         {savedTime(draft.savedAt)}
                       </span>

@@ -28,8 +28,11 @@ function write(key, value) {
 
 export const emptyDraft = { title: '', author: '', markdown: '', references: [] };
 
-// 새 글은 hanlog:draft, 기존 글 수정은 hanlog:draft:<id> 에 따로 임시저장
+// 임시저장 자리(id): 기존 글 수정은 그 글의 id, 새 글은 쓸 때마다 새로 만든 new-<시각> → hanlog:draft:<id>
+// (예전에는 새 글 자리가 hanlog:draft 하나뿐이어서, 글쓰기를 누르면 늘 그 글이 열렸음. 아래에서 새 자리로 옮김)
 const draftKey = (id) => (id ? `${DRAFT_KEY}:${id}` : DRAFT_KEY);
+export const newDraftId = (ms = Date.now()) => `new-${ms}`;
+export const isNewDraftId = (id) => typeof id === 'string' && id.startsWith('new-');
 // savedAt(저장한 시각)은 임시저장 목록에만 쓰고, 편집 화면의 글 내용에는 넣지 않음
 // syncedAt: Supabase에 올린 적이 있다는 표시 (다른 기기에서 지운 임시저장을 알아보는 데 씀)
 const withoutTime = (value) => {
@@ -46,6 +49,22 @@ const NEW_SLOT = 'new';
 const slotOf = (id) => id ?? NEW_SLOT;
 const idOf = (slot) => (slot === NEW_SLOT ? null : slot);
 const remoteOn = () => !!supabase && !!getSession();
+
+// 예전 새 글 자리(hanlog:draft)에 남은 글을 new-<저장한 시각> 자리로 옮김
+// 저장한 시각으로 id를 정해서, 다른 기기에서 옮겨도 같은 글은 같은 자리가 됨
+const legacyId = (savedAt) => newDraftId(Date.parse(savedAt ?? '') || Date.now());
+(function migrateLegacyDraft() {
+  const value = read(DRAFT_KEY, null);
+  if (!value) return;
+  const id = legacyId(value.savedAt);
+  if (read(draftKey(id), null) || write(draftKey(id), value)) {
+    try {
+      localStorage.removeItem(DRAFT_KEY);
+    } catch {
+      // 못 지우면 다음에 다시
+    }
+  }
+})();
 
 const draftListeners = new Set();
 const emitDrafts = () => draftListeners.forEach((fn) => fn());
@@ -91,13 +110,25 @@ export function syncDrafts() {
     const { data, error } = await supabase.from('drafts').select('slot, value, saved_at');
     if (error) return;
     const remote = new Map(data.map((row) => [row.slot, row]));
+    // Supabase의 예전 새 글 자리('new')도 new-<저장한 시각> 자리로 옮김
+    const legacy = remote.get(NEW_SLOT);
+    if (legacy) {
+      const slot = legacyId(legacy.saved_at);
+      const moved = { slot, value: legacy.value, saved_at: legacy.saved_at };
+      const { error: moveError } = await supabase.from('drafts').upsert(moved, { onConflict: 'user_id,slot' });
+      if (!moveError) {
+        await supabase.from('drafts').delete().eq('slot', NEW_SLOT);
+        remote.delete(NEW_SLOT);
+        if (!remote.has(slot)) remote.set(slot, moved);
+      }
+    }
     const local = new Map();
     try {
       for (let i = 0; i < localStorage.length; i += 1) {
         const key = localStorage.key(i);
-        if (key !== DRAFT_KEY && !key?.startsWith(`${DRAFT_KEY}:`)) continue;
+        if (!key?.startsWith(`${DRAFT_KEY}:`)) continue;
         const value = read(key, null);
-        if (value && typeof value === 'object') local.set(slotOf(key === DRAFT_KEY ? null : key.slice(DRAFT_KEY.length + 1)), value);
+        if (value && typeof value === 'object') local.set(key.slice(DRAFT_KEY.length + 1), value);
       }
     } catch {
       // 저장소를 못 쓰면 Supabase 것만 가져옴
@@ -153,7 +184,7 @@ if (supabase) {
   window.addEventListener('focus', () => syncDrafts());
 }
 
-// 임시저장한 글 전부 (보관함 목록). id: 수정 중인 글의 id, 새 글은 null. 최근에 저장한 것이 위
+// 임시저장한 글 전부 (보관함 목록). id: 수정 중인 글의 id, 새 글은 new-<시각>. 최근에 저장한 것이 위
 // 내용이 하나도 없는 임시저장은 뺌
 export const subscribeDrafts = (fn) => {
   draftListeners.add(fn);
@@ -170,12 +201,12 @@ export function listDrafts() {
   try {
     for (let i = 0; i < localStorage.length; i += 1) {
       const key = localStorage.key(i);
-      if (key !== DRAFT_KEY && !key?.startsWith(`${DRAFT_KEY}:`)) continue;
+      if (!key?.startsWith(`${DRAFT_KEY}:`)) continue;
       const value = read(key, null);
       if (!value || typeof value !== 'object') continue;
       const { syncedAt: _syncedAt, ...draft } = { ...emptyDraft, ...value };
       if (!draft.title.trim() && !draft.markdown.trim()) continue;
-      drafts.push({ ...draft, id: key === DRAFT_KEY ? null : key.slice(DRAFT_KEY.length + 1) });
+      drafts.push({ ...draft, id: key.slice(DRAFT_KEY.length + 1) });
     }
   } catch {
     // 저장소를 못 쓰면 목록도 없음

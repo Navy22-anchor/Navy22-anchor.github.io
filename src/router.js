@@ -13,7 +13,12 @@ if (window.location.hash.startsWith('#/')) {
 }
 
 const listeners = new Set();
-const emit = () => listeners.forEach((fn) => fn());
+// 옮겨 갈 때마다 1씩 늘어남. 같은 주소로 다시 와도(예: 글쓰기 → 글쓰기) 화면을 새로 열 수 있게
+let moves = 0;
+const emit = () => {
+  moves += 1;
+  listeners.forEach((fn) => fn());
+};
 window.addEventListener('popstate', emit);
 
 const subscribe = (fn) => {
@@ -22,6 +27,9 @@ const subscribe = (fn) => {
 };
 
 export const usePath = () => useSyncExternalStore(subscribe, () => window.location.pathname || '/');
+// 주소의 ?뒤 부분 (/write?draft=… 처럼 같은 화면 안에서 고를 때)
+export const useSearch = () => useSyncExternalStore(subscribe, () => window.location.search);
+export const useMoves = () => useSyncExternalStore(subscribe, () => moves);
 
 // 블로그 안에서 옮겨 감. inApp 표시로 "이 블로그 안에서 왔는지"를 기록 (뒤로가기에 씀)
 export function navigate(to, { replace = false } = {}) {

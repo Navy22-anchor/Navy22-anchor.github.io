@@ -9,14 +9,16 @@ import BookWrite from './pages/BookWrite.jsx';
 import Write from './pages/Write.jsx';
 import { findPost } from './data/posts.js';
 import { useRepoPostReady } from './data/repoPosts.js';
-import { usePath } from './router.js';
+import { useMoves, usePath, useSearch } from './router.js';
 
 // 주소(/post/1, /write …)로 페이지를 나눕니다. 주소 다루는 법은 src/router.js
 
 export default function App() {
   const path = usePath();
+  const search = useSearch();
+  const moves = useMoves();
   const postMatch = path.match(/^\/post(?:\/([^/]+))?\/?$/);
-  // /write 새 글, /write/<id> 기존 글 수정
+  // /write 새 글(빈 칸), /write?draft=new-… 임시저장한 새 글 이어 쓰기, /write/<id> 기존 글 수정
   const writeMatch = path.match(/^\/write(?:\/([^/]+))?\/?$/);
   const loginMatch = /^\/login\/?$/.test(path);
   // /set-password 초대·비밀번호 재설정 메일의 링크로 들어온 뒤 비밀번호 정하기
@@ -51,6 +53,10 @@ export default function App() {
     const bookId = decodeURIComponent(bookMatch[1]);
     return bookMatch[2] ? <BookWrite key={bookId} bookId={bookId} /> : <Book key={bookId} bookId={bookId} />;
   }
-  if (writeMatch) return <Write key={path} editId={writeMatch[1]} />;
+  if (writeMatch) {
+    const draftId = writeMatch[1] ? null : new URLSearchParams(search).get('draft');
+    // 옮겨 올 때마다 새로 엶 (글쓰기에서 글쓰기를 다시 눌러도 빈 칸으로)
+    return <Write key={moves} editId={writeMatch[1]} draftId={draftId} />;
+  }
   return <Landing />;
 }

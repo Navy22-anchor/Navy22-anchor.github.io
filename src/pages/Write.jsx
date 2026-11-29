@@ -7,7 +7,7 @@ import { referenceText } from '../components/ReferenceIcons.jsx';
 import { stringifyPost } from '../data/frontMatter.js';
 import { addCite, citesIn, moveCite, removeCite, setCiteRef } from '../data/cites.js';
 import { citeEndAt } from '../components/citeDrag.js';
-import { clearDraft, emptyDraft, formatDate, loadDraft, loadSavedDraft, postId, publishPost, saveDraft, syncDrafts } from '../data/localPosts.js';
+import { clearDraft, emptyDraft, formatDate, isNewDraftId, loadDraft, loadSavedDraft, newDraftId, postId, publishPost, saveDraft, syncDrafts } from '../data/localPosts.js';
 import { supabase } from '../data/supabase.js';
 import { findPost, toMarkdown } from '../data/posts.js';
 import { loadCategories } from '../data/categories.js';
@@ -333,10 +333,12 @@ function defaultCategory() {
   return list.find((name) => name === picked) ?? list[0];
 }
 
-export default function Write({ editId }) {
+export default function Write({ editId, draftId }) {
   // 수정이면 원래 글의 id(파일 이름)·날짜·카테고리를 그대로 두고 내용만 덮어씀
   const [original] = useState(() => (editId ? findPost(editId) : null));
-  const [draft, setDraft] = useState(() => (original ? loadEditDraft(original.id) : loadDraft()));
+  // 임시저장 자리: 수정이면 그 글의 id, 새 글이면 보관함에서 연 자리 또는 이번에 새로 만든 자리 (그래서 글쓰기는 늘 빈 칸)
+  const [slot] = useState(() => original?.id ?? (isNewDraftId(draftId) ? draftId : newDraftId()));
+  const [draft, setDraft] = useState(() => (original ? loadEditDraft(original.id) : loadDraft(slot)));
   const [status, setStatus] = useState('');
   const [refFocus, setRefFocus] = useState(null); // 새로 만든 참고문헌 칸에 커서
   const [refCollapsed, setRefCollapsed] = useState(false); // 참고문헌 입력창을 바로 접음 (–)
@@ -363,12 +365,12 @@ export default function Write({ editId }) {
     let live = true;
     syncDrafts().then(() => {
       if (!live) return;
-      setDraft((d) => (d !== firstDraft.current ? d : original ? loadEditDraft(original.id) : loadDraft()));
+      setDraft((d) => (d !== firstDraft.current ? d : original ? loadEditDraft(original.id) : loadDraft(slot)));
     });
     return () => {
       live = false;
     };
-  }, [original]);
+  }, [original, slot]);
 
   // 툴바로 바꾼 뒤 선택 범위를 되살림
   useLayoutEffect(() => {
@@ -435,6 +437,8 @@ export default function Write({ editId }) {
   // 줄이 먼저 화면에 그려진 뒤 저장 (화면이 그려지지 않는 상황이면 늦어도 50ms 뒤엔 저장)
   const [progress, setProgress] = useState(null); // { id, done }
   const save = useCallback(() => {
+    // 빈 새 글은 저장하지 않음 (Ctrl+S 로도 빈 임시저장이 쌓이지 않게)
+    if (!original && JSON.stringify(draft) === JSON.stringify(emptyDraft)) return;
     const id = Date.now();
     setProgress({ id, done: false });
     let started = false;
@@ -442,7 +446,11 @@ export default function Write({ editId }) {
       if (started) return;
       started = true;
       // 로그인해 있으면 Supabase에 올라갈 때까지 기다림 (다른 기기에서도 보임)
-      const result = await saveDraft(draft, original?.id);
+      const result = await saveDraft(draft, slot);
+      // 새 글을 처음 저장하면 주소에 그 자리를 남겨, 새로고침해도 이 글이 열리게 (화면은 그대로)
+      if (result && !original && !window.location.search.includes(slot)) {
+        window.history.replaceState(window.history.state, '', `/write?draft=${slot}`);
+      }
       setProgress((p) => (p?.id !== id ? p : result ? { id, done: true } : null));
       const time = formatDate().slice(-5);
       flash(
@@ -455,7 +463,7 @@ export default function Write({ editId }) {
     };
     requestAnimationFrame(() => setTimeout(run, 0));
     setTimeout(run, 50);
-  }, [draft, original]);
+  }, [draft, original, slot]);
 
   const publish = () => {
     if (!draft.title.trim()) {
@@ -475,7 +483,7 @@ export default function Write({ editId }) {
   // 이 브라우저에서는 바로 보이게 남겨 두고 글 페이지로
   const finishPublish = (post) => {
     publishPost(post);
-    clearDraft(original?.id);
+    clearDraft(slot);
     // 수정이면 편집 화면을 기록에서 지워, 글에서 뒤로가기 하면 수정 전 화면으로 돌아오지 않게
     // 새 글이면 글쓰기 화면 기록을 홈으로 바꿔 두어, 발행한 글에서 뒤로가기 하면 홈으로 가게
     if (original) navigate(`/post/${post.id}`, { replace: true });

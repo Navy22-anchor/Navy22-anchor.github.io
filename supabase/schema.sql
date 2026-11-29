@@ -191,7 +191,7 @@ create policy "주인만 수정" on public.site_settings for update to authentic
 
 -- 임시저장한 글 (글쓰기 화면의 임시저장·보관함). 로그인한 계정 본인만 읽고 쓸 수 있음 (방문자에게 안 보임)
 -- 다른 기기·브라우저에서 로그인해도 보관함에 같은 글이 보이도록. 브라우저(localStorage)에도 그대로 남겨 둠
--- slot: 새 글은 'new', 기존 글 수정은 그 글의 id. value: { title, author, markdown, references }
+-- slot: 새 글은 'new-<시각>'(예전 'new' 는 앱이 옮김), 기존 글 수정은 그 글의 id. value: { title, author, markdown, references }
 create table if not exists public.drafts (
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   slot text not null,
