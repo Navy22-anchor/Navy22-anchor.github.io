@@ -1,5 +1,7 @@
 /* 마크다운 본문. 글 뷰어(Post)와 같은 서식, 글자 크기만 --md-body-size로 조절 */
 .markdown {
+  /* 수식 ↔ 그림 호버 강조 색 (hoverLink.js). 이 한 줄만 바꾸면 수식·그림 선·그림 속 수식이 모두 바뀜 */
+  --hover-color: #e03131;
   --md-surface: var(--color-fill);
   --md-placeholder: var(--color-placeholder);
 
@@ -209,10 +211,22 @@
   height: auto;
 }
 
-/* 그림 선이 검은색이라 다크 모드에서는 뒤집어 보이게 (빨강은 색상 회전으로 다시 빨강) */
+/* 그림 선이 검은색(#1e1e1e)이라 다크 모드에서는 글자색으로 바꿈
+   그림 전체를 뒤집지 않아야 강조 색이 --hover-color 그대로 나옴 */
 @media (prefers-color-scheme: dark) {
-  .hoverFigure svg {
-    filter: invert(1) hue-rotate(180deg);
+  .hoverFigure path[stroke='#1e1e1e'] {
+    stroke: var(--color-text);
+  }
+
+  .hoverFigure path[fill='#1e1e1e'],
+  .hoverFigure text[fill='#1e1e1e'] {
+    fill: var(--color-text);
+  }
+
+  /* 그림 속 LaTeX 수식(이미지)은 CSS 색이 안 먹으므로 뒤집어서 밝게 */
+  .hoverFigure use,
+  .hoverFigure image {
+    filter: invert(1);
   }
 }
 
@@ -231,17 +245,21 @@
 }
 
 .hoverFigure .hl path {
-  stroke: #e03131 !important;
+  stroke: var(--hover-color) !important;
 }
 
 .hoverFigure .hl path[fill]:not([fill='none']) {
-  fill: #e03131 !important;
+  fill: var(--hover-color) !important;
 }
 
-/* 그림 속 LaTeX 수식(이미지)은 필터로 빨갛게 */
+/* 그림 속 LaTeX 수식(이미지)은 필터로 강조 색을 칠함 (필터는 hoverLink.js가 SVG에 넣음) */
 .hoverFigure .hl use,
 .hoverFigure .hl image {
-  filter: url(#hover-red);
+  filter: url(#hover-color);
+}
+
+.hoverFigure feFlood {
+  flood-color: var(--hover-color);
 }
 
 /* KaTeX가 행렬 열을 쌓을 때 만드는 투명 상자가 아래 행을 덮어 호버를 가로챔
@@ -259,5 +277,5 @@
 
 .markdown :global(.katex) .hl,
 .markdown :global(.katex) .hl * {
-  color: #e03131;
+  color: var(--hover-color);
 }

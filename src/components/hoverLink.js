@@ -100,11 +100,12 @@ function cleanSvg(text) {
       if (/^on/i.test(name) || (/href$/i.test(name) && /^\s*javascript:/i.test(value))) el.removeAttribute(name);
     }
   }
-  // LaTeX 수식은 그림 속 이미지라 CSS 색이 안 먹음 → 빨갛게 칠하는 필터
+  // LaTeX 수식은 그림 속 이미지라 CSS 색이 안 먹음 → 강조 색으로 칠하는 필터
+  // 색은 CSS(--hover-color)가 feFlood에 정함 (Markdown.module.css)
   const defs = svg.querySelector('defs') ?? svg.insertBefore(doc.createElementNS(svg.namespaceURI, 'defs'), svg.firstChild);
   defs.insertAdjacentHTML(
     'beforeend',
-    '<filter id="hover-red" color-interpolation-filters="sRGB"><feFlood flood-color="#e03131"/><feComposite in2="SourceAlpha" operator="in"/></filter>'
+    '<filter id="hover-color" color-interpolation-filters="sRGB"><feFlood/><feComposite in2="SourceAlpha" operator="in"/></filter>'
   );
   svg.removeAttribute('width');
   svg.removeAttribute('height');
