@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { Marked } from 'marked';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
@@ -202,17 +202,55 @@ let citeCount = 0;
 let tabGroupCount = 0;
 let tabPrefix = 'tabs';
 
+// 본문 갱신: 통째로 갈아 끼우지 않고, 바뀐 블록(문단·사진·수식…)만 바꿈
+// 통째로 바꾸면 글자 하나 칠 때마다 사진·그림이 새로 만들어져 잠깐 높이가 0이 됐다가 커지고,
+// 그 사이 브라우저가 스크롤 위치를 맞추느라 미리보기가 아래로 밀림
+// 블록마다 처음 받은 HTML을 기억해 두고 비교 (호버 그림처럼 넣은 뒤 DOM이 바뀌어도 같은 블록으로 봄)
+const blockHtml = new WeakMap();
+const keyOf = (node) => blockHtml.get(node) ?? (node.nodeType === 1 ? node.outerHTML : node.textContent);
+
+function patchBlocks(root, html) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  const fresh = [...tpl.content.childNodes];
+  // 같은 HTML의 기존 블록을 순서대로 다시 씀
+  const reusable = new Map();
+  for (const node of root.childNodes) {
+    const key = keyOf(node);
+    if (!reusable.has(key)) reusable.set(key, []);
+    reusable.get(key).push(node);
+  }
+  const nodes = fresh.map((node) => {
+    const key = keyOf(node);
+    const old = reusable.get(key)?.shift();
+    if (old) return old;
+    blockHtml.set(node, key);
+    return node;
+  });
+  const keep = new Set(nodes);
+  for (const node of [...root.childNodes]) if (!keep.has(node)) node.remove();
+  nodes.forEach((node, i) => {
+    if (root.childNodes[i] !== node) root.insertBefore(node, root.childNodes[i] ?? null);
+  });
+}
+
 export default function Markdown({ source, className = '' }) {
   const images = useSyncExternalStore(subscribeImages, imagesVersion);
+  // 탭 id 앞 글자: 본문마다 하나로 고정 (글을 고칠 때마다 바뀌면 탭 묶음이 매번 새 블록이 됨)
+  const prefix = useRef(null);
+  prefix.current ??= `tabs-${Math.random().toString(36).slice(2, 7)}`;
   const html = useMemo(() => {
     photoCount = 0; // 글마다 사진 1부터
     citeCount = 0;
     tabGroupCount = 0;
-    tabPrefix = `tabs-${Math.random().toString(36).slice(2, 7)}`;
+    tabPrefix = prefix.current;
     return marked.parse(source ?? '');
   }, [source, images]);
-  // 호버 그림(data-k가 붙은 SVG)을 본문에 넣고, 수식 ↔ 그림 호버를 이어 줌
   const ref = useRef(null);
+  useLayoutEffect(() => {
+    if (ref.current) patchBlocks(ref.current, html);
+  }, [html]);
+  // 호버 그림(data-k가 붙은 SVG)을 본문에 넣고, 수식 ↔ 그림 호버를 이어 줌
   useEffect(() => {
     const root = ref.current;
     if (!root) return undefined;
@@ -226,6 +264,6 @@ export default function Markdown({ source, className = '' }) {
   }, [html]);
   // data-markdown: 글 읽기 화면 목차(PostToc)가 이 안의 제목을 찾음
   return (
-    <div ref={ref} className={`${styles.markdown} ${className}`} data-markdown dangerouslySetInnerHTML={{ __html: html }} />
+    <div ref={ref} className={`${styles.markdown} ${className}`} data-markdown />
   );
 }
