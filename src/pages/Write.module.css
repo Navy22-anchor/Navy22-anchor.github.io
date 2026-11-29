@@ -306,6 +306,8 @@
   border-radius: 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* 글을 고칠 때 스크롤 위치는 Markdown.jsx가 직접 맞춤 (브라우저 자동 맞춤은 탭·그림에서 어긋나 아래로 밀림) */
+  overflow-anchor: none;
 }
 
 .previewLabel {

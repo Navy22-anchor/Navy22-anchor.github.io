@@ -209,6 +209,34 @@ let tabPrefix = 'tabs';
 const blockHtml = new WeakMap();
 const keyOf = (node) => blockHtml.get(node) ?? (node.nodeType === 1 ? node.outerHTML : node.textContent);
 
+// 스크롤 위치 붙잡기: 바뀌지 않는 블록 하나를 기준으로 삼아, 고친 뒤 그 블록이 화면에서 같은 자리에 오게 스크롤을 맞춤
+// 브라우저의 자동 맞춤(scroll anchoring)은 탭·그림처럼 그린 뒤에 높이가 바뀌는 블록에서 어긋나 아래로 밀리므로 끄고(Write.module.css) 직접 함
+// 기준: 화면 맨 위에 보이는 블록, 그게 바뀐 블록이면 그 위의 안 바뀐 블록 (고치는 블록은 아래로 늘어남)
+function scrollerOf(el) {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
+  }
+  return document.scrollingElement;
+}
+
+function holdScroll(root, keep) {
+  const scroller = scrollerOf(root);
+  const top = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+  const blocks = [...root.children];
+  const first = blocks.findIndex((n) => n.getBoundingClientRect().bottom > top);
+  if (first < 0) return () => {};
+  const anchor =
+    blocks.slice(0, first + 1).reverse().find((n) => keep.has(n)) ?? blocks.slice(first).find((n) => keep.has(n));
+  if (!anchor) return () => {};
+  const y = anchor.getBoundingClientRect().top;
+  return () => {
+    if (!anchor.isConnected) return;
+    const moved = anchor.getBoundingClientRect().top - y;
+    if (Math.abs(moved) >= 0.5) scroller.scrollTop += moved;
+  };
+}
+
+// 고친 뒤 스크롤을 되돌리는 함수를 돌려줌
 function patchBlocks(root, html) {
   const tpl = document.createElement('template');
   tpl.innerHTML = html;
@@ -228,10 +256,13 @@ function patchBlocks(root, html) {
     return node;
   });
   const keep = new Set(nodes);
+  const restore = holdScroll(root, keep);
   for (const node of [...root.childNodes]) if (!keep.has(node)) node.remove();
   nodes.forEach((node, i) => {
     if (root.childNodes[i] !== node) root.insertBefore(node, root.childNodes[i] ?? null);
   });
+  restore();
+  return restore;
 }
 
 export default function Markdown({ source, className = '' }) {
@@ -247,17 +278,23 @@ export default function Markdown({ source, className = '' }) {
     return marked.parse(source ?? '');
   }, [source, images]);
   const ref = useRef(null);
+  const restoreScroll = useRef(() => {});
   useLayoutEffect(() => {
-    if (ref.current) patchBlocks(ref.current, html);
+    if (ref.current) restoreScroll.current = patchBlocks(ref.current, html);
   }, [html]);
   // 호버 그림(data-k가 붙은 SVG)을 본문에 넣고, 수식 ↔ 그림 호버를 이어 줌
   useEffect(() => {
     const root = ref.current;
     if (!root) return undefined;
-    inlineHoverSvgs(root, styles.hoverFigure);
+    let live = true;
+    // 탭(기억한 탭으로 바뀜)·호버 그림(사진이 SVG로 바뀜)도 높이를 바꾸므로 그 뒤에도 스크롤을 맞춤
+    const restore = restoreScroll.current;
+    inlineHoverSvgs(root, styles.hoverFigure).then(() => live && restore());
     const unlinkHover = linkHover(root, styles.hl);
     const unlinkTabs = linkTabs(root);
+    restore();
     return () => {
+      live = false;
       unlinkHover();
       unlinkTabs();
     };
