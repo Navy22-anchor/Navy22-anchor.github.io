@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MLP 호버 미리보기</title>
+  <style>
+    body { margin: 0; padding: 24px 16px 48px; font-family: system-ui, sans-serif; background: #fff; color: #1e1e1e; }
+    main { max-width: 1100px; margin: 0 auto; }
+    .mlp svg { width: 100%; height: auto; display: block; }
+    .mlp g[data-k] { cursor: pointer; }
+    .mlp g[data-k] path { pointer-events: stroke; }
+    /* Σ·f 박스는 안쪽 빈 곳도 호버되게 */
+    .mlp g[data-k^="s:"] path, .mlp g[data-k^="f:"] path { pointer-events: all; }
+    .mlp g.hl path { stroke: #e03131 !important; }
+    .mlp g.hl path[fill]:not([fill="none"]) { fill: #e03131 !important; }
+    /* LaTeX 수식 이미지는 CSS 색이 안 먹으므로 필터로 빨갛게 */
+    .mlp g.hl use, .mlp g.hl image { filter: url(#to-red); }
+    .eqs { display: grid; gap: 8px; margin-top: 28px; font-size: 18px; overflow-x: auto; }
+    .eqs .layer { display: grid; gap: 0; padding: 8px 0; border-top: 1px solid #eee; }
+    /* KaTeX가 행렬 열을 쌓을 때 만드는 투명 상자(vlist)가 아래 행을 덮어서 호버를 가로챔 → 표시 붙은 항만 호버를 받게 */
+    .eqs .katex * { pointer-events: none; }
+    .eqs [data-k], .eqs [data-k] * { pointer-events: auto; cursor: pointer; }
+    .eqs .hl, .eqs .hl * { color: #e03131; }
+    .key { margin-top: 16px; font: 14px/1.5 ui-monospace, monospace; color: #666; min-height: 1.5em; }
+  </style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="to-red" color-interpolation-filters="sRGB">
+    <feFlood flood-color="#e03131" />
+    <feComposite in2="SourceAlpha" operator="in" />
+  </filter>
+</svg>
+<main>
+  <div class="mlp" id="mlp"></div>
+  <div class="key" id="key"></div>
+  <div class="eqs" id="eqs"></div>
+</main>
+<script type="module">
+  import katex from 'katex';
+  import 'katex/dist/katex.min.css';
+
+  const root = document.querySelector('main');
+  document.getElementById('mlp').innerHTML = await (await fetch('./mlp.annotated.svg')).text();
+
+  // 수식 매크로: 각 항에 data-k 토큰을 붙인다 (그림의 data-k와 같은 규칙)
+  const opts = {
+    displayMode: true,
+    trust: (ctx) => ctx.command === '\\htmlData',
+    macros: {
+      '\\W': '\\htmlData{k=w:#1-#2-#3}{w^{#1}_{#2,#3}}',
+      '\\N': '\\htmlData{k=n:#1-#2}{n^{#1}_{#2}}',
+      '\\B': '\\htmlData{k=b:#1-#2}{b^{#1}_{#2}}',
+      '\\A': '\\htmlData{k=a:#1-#2}{a^{#1}_{#2}}',
+      '\\X': '\\htmlData{k=x:#1-#2}{#3}',
+    },
+  };
+  const range = (n) => Array.from({ length: n }, (_, i) => i + 1);
+  const col = (items) => '\\begin{bmatrix}' + items.join(' \\\\ ') + '\\end{bmatrix}';
+  const W = (l, rows, cols) =>
+    '\\begin{bmatrix}' + range(rows).map((i) => range(cols).map((j) => `\\W{${l}}{${i}}{${j}}`).join(' & ')).join(' \\\\ ') + '\\end{bmatrix}';
+  const layers = [
+    { l: 1, n: 3, inputs: range(6).map((j) => `\\X{1}{${j}}{p_{${j}}}`) },
+    { l: 2, n: 3, inputs: range(3).map((j) => `\\X{2}{${j}}{a^{1}_{${j}}}`) },
+    { l: 3, n: 3, inputs: range(3).map((j) => `\\X{3}{${j}}{a^{2}_{${j}}}`) },
+  ];
+  const eqs = document.getElementById('eqs');
+  for (const { l, n, inputs } of layers) {
+    const box = document.createElement('div');
+    box.className = 'layer';
+    const N = col(range(n).map((i) => `\\N{${l}}{${i}}`));
+    const lines = [
+      `${N} = ${W(l, n, inputs.length)} ${col(inputs)} + ${col(range(n).map((i) => `\\B{${l}}{${i}}`))}`,
+      `${col(range(n).map((i) => `\\A{${l}}{${i}}`))} = f^{${l}}\\left(${N}\\right)`,
+    ];
+    for (const t of lines) {
+      const d = document.createElement('div');
+      katex.render(t, d, opts);
+      box.append(d);
+    }
+    eqs.append(box);
+  }
+
+  // 호버한 항목의 대표 토큰 → 함께 강조할 토큰 패턴 ('-'로 끝나면 접두사 일치)
+  function expand(tok) {
+    const [type, id] = tok.split(':');
+    const [l, i] = id.split('-');
+    const sigma = [`s:${l}-${i}`, `w:${l}-${i}-`, `x:${l}-`, `b:${l}-${i}`];
+    switch (type) {
+      case 'n': return [`n:${l}-${i}`, `w:${l}-${i}-`];
+      case 's': return sigma;
+      case 'a': return [...sigma, `n:${l}-${i}`, `sf:${l}-${i}`, `f:${l}-${i}`, `fa:${l}-${i}`, `a:${l}-${i}`];
+      default: return [tok];
+    }
+  }
+  const describe = (tok) => {
+    const [type, id] = tok.split(':');
+    const [l, i, j] = id.split('-');
+    return {
+      w: `w^${l}_{${i},${j}} : ${l}층 ${i}번 뉴런 ← ${l === '1' ? `입력 p${j}` : `${l - 1}층 ${j}번 출력`}`,
+      n: `n^${l}_${i} : ${l}층 ${i}번 뉴런의 가중합 → 관련 가중치`,
+      s: `Σ ${l}층 ${i}번 : 가중치 행 · 입력 · 편향`,
+      a: `a^${l}_${i} = f^${l}(n^${l}_${i}) : 이 출력이 나오기까지의 계산`,
+      b: `b^${l}_${i} : ${l}층 ${i}번 뉴런의 편향`,
+      p: `p${l} : ${l}번 입력`,
+      x: `${l}층의 ${i}번째 입력`,
+      f: `f^${l} : ${l}층 ${i}번 뉴런의 활성화 함수`,
+      sf: `n^${l}_${i} : Σ → f`,
+      fa: `a^${l}_${i} : f → a`,
+    }[type] ?? tok;
+  };
+  const matches = (t, pats) => pats.some((p) => (p.endsWith('-') ? t.startsWith(p) : t === p));
+  const tokensOf = (el) => el.dataset.k.split(' ');
+
+  const keyBox = document.getElementById('key');
+  const hint = '수식의 항이나 그림의 선·Σ·a에 마우스를 올려 보세요.';
+  keyBox.textContent = hint;
+  let active = null;
+  function set(tok) {
+    if (tok === active) return;
+    active = tok;
+    root.querySelectorAll('.hl').forEach((n) => n.classList.remove('hl'));
+    keyBox.textContent = tok ? describe(tok) : hint;
+    if (!tok) return;
+    const pats = expand(tok);
+    root.querySelectorAll('[data-k]').forEach((el) => {
+      if (!tokensOf(el).some((t) => matches(t, pats))) return;
+      el.classList.add('hl');
+      // 빨간 화살표·선이 다른 선에 가려지지 않게 맨 위로
+      if (el.tagName === 'g' && /^(w|sf|fa|b):/.test(tokensOf(el)[0])) el.parentNode.appendChild(el);
+    });
+  }
+  root.addEventListener('pointerover', (e) => {
+    const el = e.target.closest('[data-k]');
+    set(el ? tokensOf(el)[0] : null);
+  });
+  root.addEventListener('pointerleave', () => set(null));
+</script>
+</body>
+</html>

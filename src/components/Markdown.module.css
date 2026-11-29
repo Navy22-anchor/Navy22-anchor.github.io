@@ -196,3 +196,68 @@
   background: var(--color-accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 30%, transparent);
 }
+
+/* 수식 ↔ 그림 호버 (hoverLink.js)
+   그림: data-k가 붙은 SVG를 <img> 대신 본문에 직접 넣은 것 */
+.hoverFigure {
+  width: 100%;
+}
+
+.hoverFigure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* 그림 선이 검은색이라 다크 모드에서는 뒤집어 보이게 (빨강은 색상 회전으로 다시 빨강) */
+@media (prefers-color-scheme: dark) {
+  .hoverFigure svg {
+    filter: invert(1) hue-rotate(180deg);
+  }
+}
+
+.hoverFigure [data-k] {
+  cursor: pointer;
+}
+
+/* 선은 선 위에서만, Σ·f 박스는 안쪽 빈 곳도 호버되게 */
+.hoverFigure [data-k] path {
+  pointer-events: stroke;
+}
+
+.hoverFigure [data-k^='s:'] path,
+.hoverFigure [data-k^='f:'] path {
+  pointer-events: all;
+}
+
+.hoverFigure .hl path {
+  stroke: #e03131 !important;
+}
+
+.hoverFigure .hl path[fill]:not([fill='none']) {
+  fill: #e03131 !important;
+}
+
+/* 그림 속 LaTeX 수식(이미지)은 필터로 빨갛게 */
+.hoverFigure .hl use,
+.hoverFigure .hl image {
+  filter: url(#hover-red);
+}
+
+/* KaTeX가 행렬 열을 쌓을 때 만드는 투명 상자가 아래 행을 덮어 호버를 가로챔
+   → 호버 항이 있는 수식에서는 표시 붙은 항만 마우스를 받게 */
+.markdown :global(.katex:has([data-k])) * {
+  pointer-events: none;
+}
+
+/* 위 규칙보다 뒤에 있고 우선순위가 같아야 이김 (.katex:has([data-k])는 [data-k] 몫까지 셈) */
+.markdown :global(.katex) [data-k],
+.markdown :global(.katex) [data-k] * {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.markdown :global(.katex) .hl,
+.markdown :global(.katex) .hl * {
+  color: #e03131;
+}

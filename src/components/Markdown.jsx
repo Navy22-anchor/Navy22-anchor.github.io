@@ -1,8 +1,9 @@
-import { useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { Marked } from 'marked';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { imagesVersion, localImageUrl, subscribeImages } from '../data/localImages.js';
+import { hoverKatexOptions, inlineHoverSvgs, linkHover } from './hoverLink.js';
 import styles from './Markdown.module.css';
 
 const escapeHtml = (s) =>
@@ -59,7 +60,9 @@ const safeHtml = (text) =>
     .map((part) => (part.startsWith('<') ? (safeTag(part) ?? escapeHtml(part)) : escapeHtml(part)))
     .join('');
 
-const math = (text, displayMode) => katex.renderToString(text, { displayMode, throwOnError: false });
+// \hw{2}{3}{1} 같은 호버 매크로를 쓸 수 있게 (hoverLink.js)
+const math = (text, displayMode) =>
+  katex.renderToString(text, { displayMode, throwOnError: false, ...hoverKatexOptions() });
 
 const marked = new Marked({
   gfm: true,
@@ -142,6 +145,16 @@ export default function Markdown({ source, className = '' }) {
     citeCount = 0;
     return marked.parse(source ?? '');
   }, [source, images]);
+  // 호버 그림(data-k가 붙은 SVG)을 본문에 넣고, 수식 ↔ 그림 호버를 이어 줌
+  const ref = useRef(null);
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return undefined;
+    inlineHoverSvgs(root, styles.hoverFigure);
+    return linkHover(root, styles.hl);
+  }, [html]);
   // data-markdown: 글 읽기 화면 목차(PostToc)가 이 안의 제목을 찾음
-  return <div className={`${styles.markdown} ${className}`} data-markdown dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <div ref={ref} className={`${styles.markdown} ${className}`} data-markdown dangerouslySetInnerHTML={{ __html: html }} />
+  );
 }
